@@ -3,12 +3,12 @@
 [마케톡](https://github.com/thighburger/marketok) 백엔드 API 서버예요.
 
 - 스택: Python, FastAPI, SQLite
-- 실행 구조: FE·BE·DB를 모두 노트북 한 대에서 띄우고 localhost로 통신해요. 바깥으로 나가는 건 Claude API 호출뿐이에요.
+- 실행 구조: FE·BE·DB를 모두 노트북 한 대에서 띄우고 localhost로 통신해요. 바깥으로 나가는 건 Gemini API 호출뿐이에요.
 
 ```
 브라우저 ─▶ FE  localhost:5178  (정적 파일 서버)
    └──────▶ BE  localhost:8000  (FastAPI) ─▶ data/marketok.db (SQLite 파일)
-                                          └▶ Claude API (인터넷 필요)
+                                          └▶ Gemini API (인터넷 필요)
 ```
 
 ## 처음 한 번
@@ -35,7 +35,7 @@ BE만 띄우려면 `.venv\Scripts\python -m uvicorn app.main:app --reload --port
 ## 시연 전 체크
 
 1. `.venv\Scripts\python scripts\reset_db.py` 로 리허설 데이터 지우기
-2. 인터넷 연결 확인 (Claude API용, 폰 핫스팟 준비)
+2. 인터넷 연결 확인 (Gemini API용, 폰 핫스팟 준비)
 3. 노트북 브라우저로 시연 (다른 기기에서는 노트북의 localhost에 접속할 수 없어요)
 
 ## 테스트
@@ -50,7 +50,9 @@ BE만 띄우려면 `.venv\Scripts\python -m uvicorn app.main:app --reload --port
 | --- | --- | --- | --- |
 | GET | `/api/health` | ✅ | 서버 상태 확인 |
 | POST | `/api/channels` | ✅ | 가게 정보·손님 답변 → 채널별 추천 점수, 이유, 점수 근거 |
-| POST | `/api/generate` | 예정 | Claude API로 게시물 문구·A2UI 응답 생성 |
+| POST | `/api/generate` | ✅ | Gemini로 게시물 문구·A2UI 응답 생성, 게시물은 DB에 기록 |
+| GET | `/api/posts` | ✅ | 생성한 게시물 목록 (최신순, `limit`·`offset`) |
+| GET | `/api/posts/{id}` | ✅ | 게시물 하나 (모델 응답 전체·메타·프롬프트) |
 
 ## 채널 추천 점수 (`/api/channels`)
 
@@ -81,10 +83,39 @@ POST /api/channels
 ]}
 ```
 
+## AI 생성 (`/api/generate`)
+
+FE의 `aiJSON(prompt)`를 대신하는 API예요. 프롬프트는 지금처럼 FE가 만들고, BE는 Gemini를 불러 JSON을 돌려줘요.
+API 키는 BE의 `.env`에만 있어서 브라우저에 드러나지 않아요.
+
+```json
+POST /api/generate
+{"kind": "post", "prompt": "<FE가 만든 프롬프트>",
+ "meta": {"bizType": "cafe", "storeName": "달빛베이커리", "channels": ["insta"], "contentType": "behind", "tone": "다정하게"}}
+
+→ 200 {"result": {"slides": [...], "hook": "...", "caption": "...", "tags": [...], "shots": [...]},
+       "provider": "gemini", "model": "gemini-2.5-flash", "postId": 1}
+```
+
+- `kind`: `post`(게시물 문구, FE `genPost`) 또는 `chat`(자유 질문 답변, FE `userSays`)
+- `result`는 모델이 준 JSON 그대로예요. FE가 지금 `aiJSON()`에서 받는 값과 같아요.
+- `post`는 `hook`·`caption`, `chat`은 `ui`가 있어야 성공이에요. 없으면 502를 줘요.
+- 실패하면 FE는 지금처럼 템플릿 문구로 대신해요. 키 없음 503, 모델 실패·시간 초과·모양 틀림 502.
+- `kind=post`가 성공하면 `posts` 테이블에 기록돼요. `meta`에 정해지지 않은 필드를 넣어도 그대로 저장돼요.
+- 다른 회사 모델로 바꾸려면 `app/llm/`에 클래스를 하나 추가하고 `get_llm()`만 고치면 돼요.
+
+## DB
+
+- `data/marketok.db` (SQLite 파일). 서버가 켜질 때 자동으로 만들어져요.
+- 테이블: `posts` (생성한 게시물). 자주 쓰는 값은 컬럼, 나머지는 `meta` JSON에 담아요.
+- **스키마 바꾸는 법**: `app/migrations/`에 다음 번호 파일을 추가해요 (예: `003_add_views.sql`). 서버가 켜질 때 아직 안 적용된 파일만 실행해서, 기존 데이터는 그대로 남아요. 이미 적용된 파일은 고치지 말고 새 파일을 추가해요.
+
 ## 설정 (.env)
 
 | 이름 | 기본값 | 설명 |
 | --- | --- | --- |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5178,http://127.0.0.1:5178` | API를 부를 수 있는 FE 주소 |
 | `DB_PATH` | `data/marketok.db` | SQLite 파일 위치 |
-| `ANTHROPIC_API_KEY` | (없음) | Claude API 키. 절대 커밋하지 않기 |
+| `GEMINI_API_KEY` | (없음) | Gemini API 키 ([발급](https://aistudio.google.com/apikey)). 절대 커밋하지 않기 |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | 쓸 Gemini 모델 |
+| `LLM_TIMEOUT_SECONDS` | `30` | AI 응답을 기다리는 최대 시간(초) |
