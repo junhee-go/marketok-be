@@ -1,0 +1,102 @@
+# 채널 추천 점수 규칙
+# 점수 = base + (조건이 맞는 rules의 points 합), 마지막에 min~max로 자른다.
+# when 안의 항목은 모두 맞아야 하고(AND), 각 항목 안의 값은 하나만 맞으면 된다(OR).
+#   biz_types: 업종 (cafe, food, beauty, maker, shop, edu)
+#   ages:     손님 나이대 (10대, 20대, 30대, 40대, "50대 이상")
+#   why:      방문 이유 (맛·품질, 가격, 분위기·사진, 가까워서, 사장님 친절)
+#   showroom: 손님이 찾아올 수 있는 매장·쇼룸이 있는지 (true/false)
+# reason: 채널 카드에 보이는 이유. 규칙에 reason이 있으면 맞은 규칙 중 첫 번째 것을 쓴다.
+#   {ages} = 고른 나이대("20대·30대"), {bizShort} = 업종 짧은 이름
+# showroom 규칙을 빼면 FE(marketok index.html)의 scoreChannels()와 같은 점수가 나온다.
+min_score: 28
+max_score: 96
+biz_short_names:
+  cafe: 카페
+  food: 맛집
+  beauty: 네일샵
+  maker: 공방
+  shop: 쇼핑몰
+  edu: 학원
+channels:
+  - id: insta
+    name: 인스타그램 릴스
+    icon: video
+    base: 58
+    reason: 사진·영상으로 분위기를 보여주기 좋아요
+    rules:
+      - label: 10~30대 손님
+        points: 20
+        when: { ages: [10대, 20대, 30대] }
+        reason: "{ages} 손님이 매일 들여다보는 곳이에요"
+      - label: 분위기·사진을 보고 오는 손님
+        points: 12
+        when: { why: [분위기·사진] }
+      - label: 사진이 중요한 업종
+        points: 6
+        when: { biz_types: [shop, beauty, cafe] }
+  - id: place
+    name: 네이버 플레이스
+    icon: pin
+    base: 52
+    reason: '"근처 {bizShort}" 검색할 때 가장 먼저 보여요'
+    rules:
+      - label: 동네 손님이 찾는 업종
+        points: 30
+        when: { biz_types: [cafe, food, beauty] }
+      - label: 학원은 지도 검색이 많음
+        points: 14
+        when: { biz_types: [edu] }
+      - label: 가까워서 오는 손님
+        points: 8
+        when: { why: [가까워서] }
+      - label: 매장 없는 온라인 쇼핑몰
+        points: -30
+        when: { biz_types: [shop] }
+      - label: 찾아올 수 있는 쇼룸·매장
+        points: 24
+        when: { biz_types: [maker, shop], showroom: true }
+  - id: karrot
+    name: 당근 비즈프로필
+    icon: store
+    base: 46
+    reason: 동네 이웃에게 바로 소식을 알릴 수 있어요
+    rules:
+      - label: 30대 이상 손님
+        points: 16
+        when: { ages: [30대, 40대, "50대 이상"] }
+      - label: 동네 손님이 찾는 업종
+        points: 10
+        when: { biz_types: [cafe, food, beauty, edu] }
+      - label: 가까워서 오는 손님
+        points: 10
+        when: { why: [가까워서] }
+      - label: 매장 없는 온라인 쇼핑몰
+        points: -20
+        when: { biz_types: [shop] }
+      - label: 찾아올 수 있는 쇼룸·매장
+        points: 10
+        when: { biz_types: [maker, shop], showroom: true }
+  - id: blog
+    name: 네이버 블로그
+    icon: pen
+    base: 44
+    reason: 꼼꼼히 비교하는 손님이 검색으로 찾아와요
+    rules:
+      - label: 비교해 보고 고르는 업종
+        points: 20
+        when: { biz_types: [edu, maker, beauty] }
+      - label: 40대 이상 손님
+        points: 14
+        when: { ages: [40대, "50대 이상"] }
+  - id: shorts
+    name: 유튜브 쇼츠
+    icon: play
+    base: 38
+    reason: 짧은 영상 하나로 새로운 손님에게 닿아요
+    rules:
+      - label: 10~20대 손님
+        points: 22
+        when: { ages: [10대, 20대] }
+      - label: 온라인 쇼핑몰
+        points: 10
+        when: { biz_types: [shop] }
