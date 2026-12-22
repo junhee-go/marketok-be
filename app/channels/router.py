@@ -1,9 +1,10 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from ..ratelimit import limit_api
 from .models import ChannelScoreRequest, ChannelScoreResponse
 from .scorer import score_channels
 
-router = APIRouter(prefix="/api", tags=["channels"])
+router = APIRouter(prefix="/api", tags=["channels"], dependencies=[Depends(limit_api)])
 
 
 @router.post("/channels", response_model=ChannelScoreResponse, response_model_by_alias=True)

@@ -3,12 +3,12 @@
 [마케톡](https://github.com/thighburger/marketok) 백엔드 API 서버예요.
 
 - 스택: Python, FastAPI, SQLite
-- 실행 구조: FE·BE·DB를 모두 노트북 한 대에서 띄우고 localhost로 통신해요. 바깥으로 나가는 건 Gemini API 호출뿐이에요.
+- 배포: Railway (아래 [Railway 배포](#railway-배포)). 로컬 개발은 노트북에서 FE·BE를 함께 띄워요.
 
 ```
-브라우저 ─▶ FE  localhost:5178  (정적 파일 서버)
-   └──────▶ BE  localhost:8000  (FastAPI) ─▶ data/marketok.db (SQLite 파일)
-                                          └▶ Gemini API (인터넷 필요)
+브라우저 ─▶ FE  (Railway, 팀원 FE + Node 서버)
+   └──────▶ BE  (Railway, 이 저장소) ─▶ /data/marketok.db (SQLite, Railway 볼륨)
+                                     └▶ Gemini API
 ```
 
 ## 처음 한 번
@@ -32,11 +32,15 @@ FE 저장소는 이 폴더 옆(`..\marketok`)에 클론해 두면 돼요.
 
 BE만 띄우려면 `.venv\Scripts\python -m uvicorn app.main:app --reload --port 8000`
 
+## 요청 횟수 제한
+
+공개 주소에서는 누구나 API를 부를 수 있어서, Gemini 무료 한도(모델당 하루 20번)를 남이 다 써 버리지 않게 IP별로 1분 횟수를 제한해요. 넘으면 429와 `Retry-After`를 주고, FE는 템플릿으로 대신해요. 기록은 메모리에만 있어서 서버를 다시 켜면 초기화돼요.
+
 ## 시연 전 체크
 
-1. `.venv\Scripts\python scripts\reset_db.py` 로 리허설 데이터 지우기
-2. 인터넷 연결 확인 (Gemini API용, 폰 핫스팟 준비)
-3. 노트북 브라우저로 시연 (다른 기기에서는 노트북의 localhost에 접속할 수 없어요)
+1. 리허설 데이터 지우기: 로컬은 `.venv\Scripts\python scripts\reset_db.py`, Railway는 볼륨의 `/data/marketok.db`를 지우고 재배포
+2. **리허설은 시연 전날에** (Gemini 무료 한도는 모델당 하루 20번, 한국 시간 오후 5시쯤 초기화)
+3. `/api/health`와 FE 화면의 "AI 연결됨" 확인
 
 ## 테스트
 
@@ -146,6 +150,38 @@ POST /api/memory/next-question
 - 테이블: `posts`(생성한 게시물), `stores`·`store_facts`(가게 기억). 자주 쓰는 값은 컬럼, 나머지는 JSON에 담아요.
 - **스키마 바꾸는 법**: `app/migrations/`에 다음 번호 파일을 추가해요 (예: `003_add_views.sql`). 서버가 켜질 때 아직 안 적용된 파일만 실행해서, 기존 데이터는 그대로 남아요. 이미 적용된 파일은 고치지 말고 새 파일을 추가해요.
 
+## Railway 배포
+
+이 저장소에는 Railway 설정(`railway.json`, `Procfile`, `.python-version`)이 들어 있어서, 저장소를 연결하면 바로 떠요.
+시작 명령은 `python -m app`이고, Railway가 정해 주는 `PORT`로 떠요. 헬스 체크 경로는 `/api/health`예요.
+
+### 1. 서비스 만들기
+1. Railway 프로젝트에서 **New → GitHub Repo → `junhee-go/marketok-be`**
+   (비공개 저장소라 저장소 주인이 Railway GitHub 앱에 접근을 허용해야 할 수 있어요)
+2. 서비스 Settings → Networking → **Generate Domain** 으로 공개 주소를 만들어요 (예: `https://marketok-be-production.up.railway.app`)
+
+### 2. 볼륨 (꼭 필요)
+Railway는 배포할 때마다 서버를 새로 만들어요. **볼륨이 없으면 재배포할 때마다 DB(가게 기억·게시물 기록)가 지워져요.**
+- 서비스에 **Volume 추가 → Mount path `/data`**
+
+### 3. 환경변수 (Variables)
+| 이름 | 값 | 빠뜨리면 |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | Gemini API 키 | AI가 항상 실패하고 FE가 템플릿으로만 답해요 |
+| `DB_PATH` | `/data/marketok.db` | DB가 볼륨 밖에 생겨서 재배포 때 지워져요 |
+| `CORS_ALLOWED_ORIGINS` | FE 주소, 예: `https://market-app.up.railway.app` (여러 개면 쉼표, 끝에 `/` 없이) | **FE가 BE를 부를 때 브라우저가 막아요.** 가장 흔한 실수예요 |
+
+`GEMINI_MODELS`, `AI_RATE_LIMIT_PER_MINUTE` 등은 기본값이면 돼요 (아래 표).
+
+### 4. FE에 BE 주소 알려주기
+FE 서비스(팀원 Node 서버)의 Variables에 **`BACKEND_URL` = BE 공개 주소** (끝에 `/` 없이)를 넣고 FE를 재배포해요.
+FE가 이 주소로 `/api/generate`, `/api/memory/...`를 불러요.
+
+### 5. 확인
+- `https://<BE 주소>/api/health` → `{"status":"ok"}`
+- `https://<BE 주소>/docs` → API 문서
+- FE를 열고 "우리 가게 정보"를 저장한 뒤 새로고침해도 남아 있으면 BE 연결 성공
+
 ## 설정 (.env)
 
 | 이름 | 기본값 | 설명 |
@@ -156,3 +192,6 @@ POST /api/memory/next-question
 | `GEMINI_MODELS` | `gemini-3.5-flash-lite,…` (코드 기본값) | 쓸 모델 (쉼표로 구분). 앞에서부터 시도하고, 막히면(503·429·404) 다음 모델로 넘어가요 |
 | `LLM_TIMEOUT_SECONDS` | `25` | 모든 모델 시도를 합친 최대 시간(초). FE가 30초에 포기해서 그보다 짧게 |
 | `LLM_PER_MODEL_SECONDS` | `12` | 모델 하나를 기다리는 최대 시간(초) |
+| `AI_RATE_LIMIT_PER_MINUTE` | `10` | IP 하나가 1분에 부를 수 있는 AI API 횟수 (generate, memory/extract, memory/next-question). 0이면 제한 없음 |
+| `API_RATE_LIMIT_PER_MINUTE` | `120` | IP 하나가 1분에 부를 수 있는 나머지 API 횟수. 0이면 제한 없음 |
+| `PORT` | `8000` | `python -m app`으로 띄울 때 포트 (Railway가 자동으로 정함) |

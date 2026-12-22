@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..ratelimit import limit_ai, limit_api
 from ..db import get_db
 from ..llm import LLMClient, LLMError, get_llm
 from . import prompts, repo
@@ -18,7 +19,7 @@ from .models import (
     NextQuestionResponse,
 )
 
-router = APIRouter(prefix="/api/memory", tags=["memory"])
+router = APIRouter(prefix="/api/memory", tags=["memory"], dependencies=[Depends(limit_api)])
 
 Db = Annotated[sqlite3.Connection, Depends(get_db)]
 Llm = Annotated[LLMClient | None, Depends(get_llm)]
@@ -26,6 +27,7 @@ Llm = Annotated[LLMClient | None, Depends(get_llm)]
 AI_ERRORS = {
     502: {"description": "모델 실패·시간 초과·모양이 틀린 응답. FE는 자체 규칙으로 대신한다"},
     503: {"description": "AI 키 없음. FE는 자체 규칙으로 대신한다"},
+    429: {"description": "요청 횟수 제한 초과. FE는 자체 규칙으로 대신한다"},
 }
 
 
@@ -68,7 +70,7 @@ async def _ai(llm: LLMClient | None, prompt: str, deadline: float, temperature: 
         raise HTTPException(502, str(e)) from e
 
 
-@router.post("/extract", response_model=ExtractResponse, responses=AI_ERRORS)
+@router.post("/extract", response_model=ExtractResponse, responses=AI_ERRORS, dependencies=[Depends(limit_ai)])
 async def extract(req: ExtractRequest, llm: Llm):
     """사장님 소개글 → 가게 정보 4칸 (FE '소개글 붙여넣고 자동 채우기'). FE는 12초에 포기한다."""
     out = await _ai(llm, prompts.extract_prompt(req.biz_type, req.store_name, req.text), deadline=11, temperature=0.2)
@@ -78,7 +80,7 @@ async def extract(req: ExtractRequest, llm: Llm):
     return ExtractResponse(profile=profile, model=out.model)
 
 
-@router.post("/next-question", response_model=NextQuestionResponse, responses=AI_ERRORS)
+@router.post("/next-question", response_model=NextQuestionResponse, responses=AI_ERRORS, dependencies=[Depends(limit_ai)])
 async def next_question(req: NextQuestionRequest, llm: Llm):
     """아직 모르는 가게 이야기를 끌어낼 다음 질문과 보기 (FE ask_next_q). FE는 10초에 포기한다."""
     out = await _ai(

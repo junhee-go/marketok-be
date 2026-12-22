@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # 모델 하나를 기다리는 최대 시간(초)
     llm_per_model_seconds: float = 12.0
 
+    # IP 하나가 1분에 보낼 수 있는 요청 수 (0이면 제한 없음)
+    ai_rate_limit_per_minute: int = 10
+    api_rate_limit_per_minute: int = 120
+
     @field_validator("cors_allowed_origins", "gemini_models", mode="before")
     @classmethod
     def split_origins(cls, v):

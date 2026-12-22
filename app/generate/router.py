@@ -3,12 +3,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from ..ratelimit import limit_ai, limit_api
 from ..db import get_db
 from ..llm import LLMClient, LLMError, get_llm
 from ..posts import repo
 from .models import GenerateRequest, GenerateResponse
 
-router = APIRouter(prefix="/api", tags=["generate"])
+router = APIRouter(prefix="/api", tags=["generate"], dependencies=[Depends(limit_api)])
 
 
 def _shape_ok(kind: str, r: dict[str, Any]) -> bool:
@@ -32,7 +33,9 @@ TEMPERATURE = {"chat": 0.5, "post": 0.7, "report": 0.7}
     responses={
         502: {"description": "모델 호출 실패·시간 초과·모양이 틀린 응답. FE는 템플릿으로 대신한다"},
         503: {"description": "AI 키가 설정되지 않음. FE는 템플릿으로 대신한다"},
+        429: {"description": "요청 횟수 제한 초과. FE는 템플릿으로 대신한다"},
     },
+    dependencies=[Depends(limit_ai)],
 )
 async def generate(
     req: GenerateRequest,

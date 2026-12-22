@@ -3,10 +3,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..ratelimit import limit_api
 from ..db import get_db
 from . import repo
 
-router = APIRouter(prefix="/api/posts", tags=["posts"])
+router = APIRouter(prefix="/api/posts", tags=["posts"], dependencies=[Depends(limit_api)])
 
 Db = Annotated[sqlite3.Connection, Depends(get_db)]
 
