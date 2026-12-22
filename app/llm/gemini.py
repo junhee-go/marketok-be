@@ -25,6 +25,9 @@ RETRY_NEXT = {404, 429, 500, 502, 503, 504}
 # 모델을 잠시 건너뛸 시간(초). 404(서비스 종료)는 서버를 다시 켤 때까지, 429(한도 초과)는 1분.
 SKIP_SECONDS = {404: float("inf"), 429: 60.0}
 MIN_ATTEMPT_SECONDS = 2.0  # 남은 시간이 이보다 적으면 새 모델을 시도하지 않는다
+# 한 모델에 전체 시간의 이 비율까지만 쓴다. 마감이 짧은 호출(가게 정보 뽑기 11초 등)에서
+# 첫 모델이 응답 없이 멈춰도 다음 모델을 시도할 시간을 남기려고.
+ATTEMPT_SHARE = 0.5
 
 _skip_until: dict[str, float] = {}
 
@@ -73,6 +76,7 @@ class GeminiClient:
             contents.insert(0, image_part(image))
         deadline = min(self.deadline_seconds, deadline_seconds or self.deadline_seconds)
         start = time.monotonic()
+        per_attempt = min(self.per_model_seconds, max(MIN_ATTEMPT_SECONDS, deadline * ATTEMPT_SHARE))
         tried: list[str] = []
         for model in self.models:
             if _skip_until.get(model, 0) > time.monotonic():
@@ -83,7 +87,7 @@ class GeminiClient:
                 break
             try:
                 text = await asyncio.wait_for(
-                    self._call(model, contents, temperature), timeout=min(left, self.per_model_seconds)
+                    self._call(model, contents, temperature), timeout=min(left, per_attempt)
                 )
                 return LLMResult(parse_json_object(text), model)
             except errors.APIError as e:
@@ -99,8 +103,10 @@ class GeminiClient:
                 log.info("Gemini %s 응답 형식 오류: %s", model, e)
             except Exception as e:  # 네트워크 오류 등
                 tried.append(f"{model}:{type(e).__name__}")
-            log.info("Gemini %s 실패, 다음 모델로", tried[-1])
-        raise LLMError(f"모든 Gemini 모델이 실패했어요: {', '.join(tried) or '시도할 모델 없음'}")
+            log.warning("Gemini %s 실패, 다음 모델로", tried[-1])
+        msg = f"모든 Gemini 모델이 실패했어요: {', '.join(tried) or '시도할 모델 없음'}"
+        log.warning(msg)
+        raise LLMError(msg)
 
 
 _DATA_URL = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", re.S)

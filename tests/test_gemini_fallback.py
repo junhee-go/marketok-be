@@ -138,3 +138,10 @@ def test_bad_image_is_rejected():
     c = ScriptedClient({"a": OK})
     with pytest.raises(LLMError, match="base64"):
         asyncio.run(c.generate_json("p", image="data:image/png;base64,@@@"))
+
+
+def test_short_deadline_still_tries_second_model():
+    # 마감 5초: 첫 모델이 멈춰도 절반(2.5초)에서 끊고 다음 모델로 넘어간다
+    c = ScriptedClient({"a": 10.0, "b": OK}, deadline_seconds=25.0, per_model_seconds=12.0)
+    out = asyncio.run(c.generate_json("p", deadline_seconds=5.0))
+    assert out.model == "b"
