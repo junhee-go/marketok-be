@@ -18,10 +18,22 @@ class Settings(BaseSettings):
     db_path: Path = Path("data/marketok.db")
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-    llm_timeout_seconds: float = 30.0
+    # 앞에서부터 시도하고, 막히면(503·429·404 등) 다음 모델로 넘어간다. 좋은 모델을 앞에 둔다.
+    # 무료 등급에서 실제로 잘 받아진 순서 (2026-12 측정: 3.5-flash-lite가 가장 안정적)
+    gemini_models: Annotated[list[str], NoDecode] = [
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.8-flash",
+        "gemini-4-helium",
+        "gemini-3.5-flash",
+        "gemini-3.1-flash-lite",
+    ]
+    # 모든 모델 시도를 합친 최대 시간(초). FE는 30초가 지나면 템플릿으로 넘어가므로 그보다 짧게.
+    llm_timeout_seconds: float = 25.0
+    # 모델 하나를 기다리는 최대 시간(초)
+    llm_per_model_seconds: float = 12.0
 
-    @field_validator("cors_allowed_origins", mode="before")
+    @field_validator("cors_allowed_origins", "gemini_models", mode="before")
     @classmethod
     def split_origins(cls, v):
         if isinstance(v, str):

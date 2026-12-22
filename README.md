@@ -94,7 +94,7 @@ POST /api/generate
  "meta": {"bizType": "cafe", "storeName": "달빛베이커리", "channels": ["insta"], "contentType": "behind", "tone": "다정하게"}}
 
 → 200 {"result": {"slides": [...], "hook": "...", "caption": "...", "tags": [...], "shots": [...]},
-       "provider": "gemini", "model": "gemini-2.5-flash", "postId": 1}
+       "provider": "gemini", "model": "gemini-3.5-flash-lite", "postId": 1}
 ```
 
 - `kind`: `post`(게시물 문구, FE `genPost`) 또는 `chat`(자유 질문 답변, FE `userSays`)
@@ -102,6 +102,8 @@ POST /api/generate
 - `post`는 `hook`·`caption`, `chat`은 `ui`가 있어야 성공이에요. 없으면 502를 줘요.
 - 실패하면 FE는 지금처럼 템플릿 문구로 대신해요. 키 없음 503, 모델 실패·시간 초과·모양 틀림 502.
 - `kind=post`가 성공하면 `posts` 테이블에 기록돼요. `meta`에 정해지지 않은 필드를 넣어도 그대로 저장돼요.
+- 모델은 순서대로 시도해요. 무료 등급은 "사용량 많음(503)"이 잦고 모델당 하루 요청 한도(20번)가 있어서, 한 모델이 막혀도 다른 모델로 답할 수 있게 했어요. 서비스가 끝난 모델(404)은 서버를 다시 켤 때까지, 한도를 넘은 모델(429)은 1분 동안 건너뛰어요.
+- `model`에는 실제로 답한 모델이 들어가요.
 - 다른 회사 모델로 바꾸려면 `app/llm/`에 클래스를 하나 추가하고 `get_llm()`만 고치면 돼요.
 
 ## DB
@@ -117,5 +119,6 @@ POST /api/generate
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5178,http://127.0.0.1:5178` | API를 부를 수 있는 FE 주소 |
 | `DB_PATH` | `data/marketok.db` | SQLite 파일 위치 |
 | `GEMINI_API_KEY` | (없음) | Gemini API 키 ([발급](https://aistudio.google.com/apikey)). 절대 커밋하지 않기 |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | 쓸 Gemini 모델 |
-| `LLM_TIMEOUT_SECONDS` | `30` | AI 응답을 기다리는 최대 시간(초) |
+| `GEMINI_MODELS` | `gemini-3.5-flash-lite,…` (코드 기본값) | 쓸 모델 (쉼표로 구분). 앞에서부터 시도하고, 막히면(503·429·404) 다음 모델로 넘어가요 |
+| `LLM_TIMEOUT_SECONDS` | `25` | 모든 모델 시도를 합친 최대 시간(초). FE가 30초에 포기해서 그보다 짧게 |
+| `LLM_PER_MODEL_SECONDS` | `12` | 모델 하나를 기다리는 최대 시간(초) |

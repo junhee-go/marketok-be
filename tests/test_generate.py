@@ -1,6 +1,6 @@
 import pytest
 
-from app.llm import LLMError, get_llm
+from app.llm import LLMError, LLMResult, get_llm
 from app.llm.gemini import parse_json_object
 from app.main import app
 
@@ -16,7 +16,6 @@ CHAT_RESULT = {"say": "카드로 정리해봤어요", "ui": {"Column": {"childre
 
 class FakeLLM:
     provider = "fake"
-    model = "fake-1"
 
     def __init__(self, result=None, error=None):
         self.result, self.error, self.prompts = result, error, []
@@ -25,7 +24,7 @@ class FakeLLM:
         self.prompts.append(prompt)
         if self.error:
             raise self.error
-        return self.result
+        return LLMResult(self.result, "fake-1")
 
 
 def use(llm):

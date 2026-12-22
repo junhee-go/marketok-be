@@ -42,14 +42,14 @@ async def generate(
     if llm is None:
         raise HTTPException(503, "AI 키가 설정되지 않았어요 (.env의 GEMINI_API_KEY)")
     try:
-        result = await llm.generate_json(req.prompt)
+        out = await llm.generate_json(req.prompt)
     except LLMError as e:
         raise HTTPException(502, str(e)) from e
-    _check_shape(req.kind, result)
+    _check_shape(req.kind, out.data)
 
     post_id = None
     if req.kind == "post":
         post_id = repo.insert_post(
-            db, meta=req.meta, result=result, prompt=req.prompt, provider=llm.provider, model=llm.model
+            db, meta=req.meta, result=out.data, prompt=req.prompt, provider=llm.provider, model=out.model
         )
-    return GenerateResponse(result=result, provider=llm.provider, model=llm.model, post_id=post_id)
+    return GenerateResponse(result=out.data, provider=llm.provider, model=out.model, post_id=post_id)

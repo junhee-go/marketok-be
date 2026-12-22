@@ -28,5 +28,5 @@ class GenerateRequest(CamelModel):
 class GenerateResponse(CamelModel):
     result: dict[str, Any] = Field(description="모델이 돌려준 JSON. FE aiJSON()의 반환값과 같다")
     provider: str
-    model: str
+    model: str = Field(description="실제로 응답한 모델")
     post_id: int | None = Field(None, description="kind=post면 저장된 게시물 id")
