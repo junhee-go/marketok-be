@@ -19,8 +19,19 @@ class LLMResult:
 class LLMClient(Protocol):
     provider: str
 
-    async def generate_json(self, prompt: str) -> LLMResult:
-        """프롬프트를 보내고 모델이 돌려준 JSON 객체를 돌려준다. 실패하면 LLMError."""
+    async def generate_json(
+        self,
+        prompt: str,
+        *,
+        image: str | None = None,
+        temperature: float | None = None,
+        deadline_seconds: float | None = None,
+    ) -> LLMResult:
+        """프롬프트를 보내고 모델이 돌려준 JSON 객체를 돌려준다. 실패하면 LLMError.
+
+        image: "data:image/jpeg;base64,..." 형식의 사진 (선택)
+        deadline_seconds: 이번 호출만 전체 제한 시간을 줄일 때 (FE가 더 빨리 포기하는 API용)
+        """
         ...
 
 

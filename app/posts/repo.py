@@ -15,16 +15,17 @@ def insert_post(
     model: str,
 ) -> int:
     cur = conn.execute(
-        """INSERT INTO posts (biz_type, store_name, channels, content_type, tone, hook, caption,
+        """INSERT INTO posts (store_key, biz_type, store_name, channels, content_type, tone, hook, caption,
                               result, meta, prompt, provider, model)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            meta.biz_type,
-            meta.store_name,
+            meta.store_key,
+            meta.biz_type_value,
+            meta.store_name_value,
             json.dumps(meta.channels, ensure_ascii=False) if meta.channels is not None else None,
-            meta.content_type,
-            meta.tone,
-            result.get("hook") if isinstance(result.get("hook"), str) else None,
+            meta.content_type_value,
+            meta.tone_value,
+            _first_str(result, "hook", "title"),
             result.get("caption") if isinstance(result.get("caption"), str) else None,
             json.dumps(result, ensure_ascii=False),
             meta.model_dump_json(by_alias=True, exclude_none=True),
@@ -36,10 +37,18 @@ def insert_post(
     return cur.lastrowid
 
 
+def _first_str(d: dict[str, Any], *keys: str) -> str | None:
+    for k in keys:
+        if isinstance(d.get(k), str):
+            return d[k]
+    return None
+
+
 def _row(r: sqlite3.Row, full: bool) -> dict[str, Any]:
     d = {
         "id": r["id"],
         "createdAt": r["created_at"],
+        "storeKey": r["store_key"],
         "bizType": r["biz_type"],
         "storeName": r["store_name"],
         "channels": json.loads(r["channels"]) if r["channels"] else None,

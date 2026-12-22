@@ -4,7 +4,10 @@
 """
 
 import asyncio
+import base64
+import binascii
 import json
+import re
 import logging
 import time
 from functools import lru_cache
@@ -49,26 +52,39 @@ class GeminiClient:
         self.per_model_seconds = per_model_seconds
         self._api_key = api_key
 
-    async def _call(self, model: str, prompt: str) -> str | None:
+    async def _call(self, model: str, contents: list, temperature: float | None) -> str | None:
         res = await _client(self._api_key).aio.models.generate_content(
             model=model,
-            contents=prompt,
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
+            contents=contents,
+            config=types.GenerateContentConfig(response_mime_type="application/json", temperature=temperature),
         )
         return res.text
 
-    async def generate_json(self, prompt: str) -> LLMResult:
+    async def generate_json(
+        self,
+        prompt: str,
+        *,
+        image: str | None = None,
+        temperature: float | None = None,
+        deadline_seconds: float | None = None,
+    ) -> LLMResult:
+        contents: list = [prompt]
+        if image:
+            contents.insert(0, image_part(image))
+        deadline = min(self.deadline_seconds, deadline_seconds or self.deadline_seconds)
         start = time.monotonic()
         tried: list[str] = []
         for model in self.models:
             if _skip_until.get(model, 0) > time.monotonic():
                 continue
-            left = self.deadline_seconds - (time.monotonic() - start)
+            left = deadline - (time.monotonic() - start)
             if left < MIN_ATTEMPT_SECONDS:
                 tried.append("(시간 초과로 중단)")
                 break
             try:
-                text = await asyncio.wait_for(self._call(model, prompt), timeout=min(left, self.per_model_seconds))
+                text = await asyncio.wait_for(
+                    self._call(model, contents, temperature), timeout=min(left, self.per_model_seconds)
+                )
                 return LLMResult(parse_json_object(text), model)
             except errors.APIError as e:
                 if e.code not in RETRY_NEXT:
@@ -85,6 +101,21 @@ class GeminiClient:
                 tried.append(f"{model}:{type(e).__name__}")
             log.info("Gemini %s 실패, 다음 모델로", tried[-1])
         raise LLMError(f"모든 Gemini 모델이 실패했어요: {', '.join(tried) or '시도할 모델 없음'}")
+
+
+_DATA_URL = re.compile(r"^data:(image/[a-zA-Z0-9.+-]+);base64,(.+)$", re.S)
+
+
+def image_part(data_url: str) -> types.Part:
+    """"data:image/...;base64,..." 를 Gemini에 넘길 Part로. 형식이 틀리면 LLMError."""
+    m = _DATA_URL.match(data_url.strip())
+    if not m:
+        raise LLMError("사진은 data:image/...;base64, 형식이어야 해요")
+    try:
+        data = base64.b64decode(m.group(2), validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise LLMError("사진 base64가 올바르지 않아요") from e
+    return types.Part.from_bytes(data=data, mime_type=m.group(1))
 
 
 def parse_json_object(text: str | None) -> dict[str, Any]:

@@ -22,8 +22,9 @@ class ScriptedClient(GeminiClient):
         super().__init__("k", models or list(script), deadline_seconds, per_model_seconds)
         self.script, self.calls = script, []
 
-    async def _call(self, model, prompt):
+    async def _call(self, model, contents, temperature):
         self.calls.append(model)
+        self.last = (contents, temperature)
         r = self.script[model]
         if isinstance(r, float):
             await asyncio.sleep(r)
@@ -113,3 +114,27 @@ def test_hanging_model_does_not_eat_whole_deadline():
     r = run(c)
     assert r.model == "b"
     assert c.calls == ["a", "b"]
+
+
+def test_per_call_deadline_is_shorter():
+    # 클라이언트 기본 25초여도, 이번 호출만 1.5초로 줄이면 2초 걸리는 모델은 끊긴다
+    c = ScriptedClient({"a": 2.0}, deadline_seconds=25.0)
+    with pytest.raises(LLMError):
+        asyncio.run(c.generate_json("p", deadline_seconds=1.5))
+
+
+def test_image_and_temperature_are_sent():
+    import base64
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG fake").decode()
+    c = ScriptedClient({"a": OK})
+    asyncio.run(c.generate_json("p", image=png, temperature=0.3))
+    contents, temperature = c.last
+    assert temperature == 0.3
+    assert contents[-1] == "p" and len(contents) == 2
+    assert contents[0].inline_data.mime_type == "image/png"
+
+
+def test_bad_image_is_rejected():
+    c = ScriptedClient({"a": OK})
+    with pytest.raises(LLMError, match="base64"):
+        asyncio.run(c.generate_json("p", image="data:image/png;base64,@@@"))

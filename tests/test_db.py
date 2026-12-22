@@ -4,7 +4,7 @@ from app.db import init_db, migrations
 
 
 def test_migrations_are_numbered_from_one():
-    assert [n for n, _ in migrations()][:2] == [1, 2]
+    assert [n for n, _ in migrations()][:3] == [1, 2, 3]
 
 
 def test_init_is_idempotent(tmp_path):

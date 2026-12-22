@@ -18,10 +18,11 @@ class FakeLLM:
     provider = "fake"
 
     def __init__(self, result=None, error=None):
-        self.result, self.error, self.prompts = result, error, []
+        self.result, self.error, self.prompts, self.calls = result, error, [], []
 
-    async def generate_json(self, prompt):
+    async def generate_json(self, prompt, **kw):
         self.prompts.append(prompt)
+        self.calls.append(kw)
         if self.error:
             raise self.error
         return LLMResult(self.result, "fake-1")
@@ -85,7 +86,15 @@ def test_llm_error_returns_502(client):
 
 @pytest.mark.parametrize(
     "kind,result",
-    [("post", {"hook": "훅만 있음"}), ("post", CHAT_RESULT), ("chat", {"say": "ui 없음"}), ("chat", POST_RESULT)],
+    [
+        ("post", {"hook": "훅만 있음"}),
+        ("post", CHAT_RESULT),
+        ("post", {"title": "제목만", "sections": []}),
+        ("chat", {"say": "ui 없음"}),
+        ("chat", POST_RESULT),
+        ("report", {"headline": "h", "items": []}),
+        ("report", POST_RESULT),
+    ],
 )
 def test_wrong_shape_returns_502_and_is_not_saved(client, kind, result):
     use(FakeLLM(result))
@@ -93,7 +102,15 @@ def test_wrong_shape_returns_502_and_is_not_saved(client, kind, result):
     assert client.get("/api/posts").json() == []
 
 
-@pytest.mark.parametrize("body", [{"prompt": "p"}, {"kind": "image", "prompt": "p"}, {"kind": "post", "prompt": ""}])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"prompt": "p"},
+        {"kind": "image", "prompt": "p"},
+        {"kind": "post", "prompt": ""},
+        {"kind": "post", "prompt": "p", "image": "https://example.com/a.jpg"},
+    ],
+)
 def test_rejects_invalid_request(client, body):
     use(FakeLLM(POST_RESULT))
     assert client.post("/api/generate", json=body).status_code == 422
@@ -121,3 +138,56 @@ class TestParseJson:
     def test_rejects(self, text):
         with pytest.raises(LLMError):
             parse_json_object(text)
+
+
+BLOG_RESULT = {"title": "퇴근길 소금빵 이야기", "sections": [{"h": "소제목", "p": "본문"}], "tags": ["빵"]}
+REPORT_RESULT = {"headline": "저장이 늘었어요", "items": [{"label": "도달", "text": "..."}]}
+
+
+def test_blog_post_is_saved_with_title_as_hook(client):
+    use(FakeLLM(BLOG_RESULT))
+    r = gen(client, kind="post", prompt="블로그 써줘")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert client.get("/api/posts").json()[0]["hook"] == "퇴근길 소금빵 이야기"
+
+
+def test_report_kind(client):
+    llm = use(FakeLLM(REPORT_RESULT))
+    r = gen(client, kind="report", prompt="분석해줘", meta={"storeKey": "cafe:달빛"})
+    assert r.status_code == 200
+    assert r.json()["result"] == REPORT_RESULT
+    assert r.json()["postId"] is None  # 게시물만 기록
+    assert llm.calls[0]["temperature"] == 0.7
+
+
+def test_chat_uses_lower_temperature(client):
+    llm = use(FakeLLM(CHAT_RESULT))
+    gen(client, kind="chat", prompt="p")
+    assert llm.calls[0]["temperature"] == 0.5
+
+
+def test_image_is_passed_but_not_stored(client):
+    llm = use(FakeLLM(POST_RESULT))
+    img = "data:image/jpeg;base64,/9j/4AAQ"
+    r = gen(client, kind="post", prompt="p", image=img)
+    assert llm.calls[0]["image"] == img
+    full = client.get(f"/api/posts/{r.json()['postId']}").json()
+    assert "image" not in full["meta"] and img not in str(full)
+
+
+def test_nested_meta_from_new_fe_fills_columns(client):
+    """팀원 FE는 meta를 {storeKey, facts, prefs, biz:{type,name}, post:{type,tone}} 로 보낸다."""
+    use(FakeLLM(POST_RESULT))
+    meta = {
+        "storeKey": "cafe:달빛베이커리",
+        "facts": [{"label": "대표 메뉴", "value": "소금빵"}],
+        "prefs": {"tones": {"다정하게": 2}},
+        "biz": {"type": "cafe", "name": "달빛베이커리", "worries": []},
+        "post": {"type": "behind", "tone": "다정하게", "fmt": "card"},
+    }
+    pid = gen(client, kind="post", prompt="p", meta=meta).json()["postId"]
+    item = client.get("/api/posts").json()[0]
+    assert (item["storeKey"], item["bizType"], item["storeName"], item["contentType"], item["tone"]) == (
+        "cafe:달빛베이커리", "cafe", "달빛베이커리", "behind", "다정하게",
+    )
+    assert client.get(f"/api/posts/{pid}").json()["meta"]["facts"][0]["value"] == "소금빵"
